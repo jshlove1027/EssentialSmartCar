@@ -8,7 +8,7 @@ Servo servoLeft;
 Servo servoRight;
 
 int speed = 200; // 자동차 기본 속도
-int headlight=4;
+int sensorPin = A4; 
 int lightPin=0;
 int light;
 
