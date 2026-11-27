@@ -65,8 +65,10 @@ void loop() {
   maneuver(speed, speed, 100);
 
   //조도가 낮을시 헤드라이트 on
-  if(light<750){
-    analogWrite(headlight,analogRead(lightPin)/4);
+  if(light < 750){
+    digitalWrite(headlight, HIGH);
+  } else {
+    digitalWrite(headlight, LOW);
   }
 }
 
