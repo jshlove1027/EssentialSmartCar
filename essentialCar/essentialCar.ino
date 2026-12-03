@@ -8,7 +8,7 @@ Servo servoLeft;
 Servo servoRight;
 
 int speed = 200; // 자동차 기본 속도
-int sensorPin = A4; 
+int headlight = A4;
 int lightPin=0;
 int light;
 
@@ -51,7 +51,7 @@ void loop() {
 
   //앞차와 거리에 따른 속도
   if(cm>=35 || duration == 0){
-    targetSpeed == 200;
+    targetSpeed = 200;
   }
   else if(cm>15&&cm<35){ 
     targetSpeed = 100;
