@@ -22,7 +22,13 @@ void setup() {
   pinMode(echo,INPUT);
 
   //헤드라이트
-  pinMode(headlight,OUTPUT);   
+  pinMode(headlight,OUTPUT);  
+
+  //적외선센서
+  pinMode(10, INPUT); pinMode(9, OUTPUT);// Left IR LED & Receiver
+  pinMode(3, INPUT); pinMode(2, OUTPUT);// Right IR LED & Receiver
+
+  Serial.begin(9600); //test용
 }
 
 void loop() {
@@ -66,6 +72,15 @@ void loop() {
   if(light<750){
     analogWrite(headlight,analogRead(lightPin)/4);
   }
+
+  //적외선센서
+  int irLeft = irDetect(9, 10, 38000); // Check for object
+  int irRight = irDetect(2, 3, 38000); // Check for object
+
+  Serial.println("left:",irLeft);
+  Serial.println("Right:",irRight);
+
+  delay(100); } // 0.1 second delay
 }
 
 //drive car
@@ -91,3 +106,13 @@ long microsecondsToCentimeters(long microseconds)
     
     return microseconds / 29 / 2;
 }
+
+// 적외선 감지
+int irDetect(int irLedPin, int irReceiverPin, long frequency)
+{
+  tone(irLedPin, frequency, 8); // IRLED 38 kHz for at least 1 ms
+  delay(1); // Wait 1 ms
+  int ir = digitalRead(irReceiverPin); // IR receiver -> ir variable
+  delay(1); // Down time before recheck
+  return ir; // Return 1 no detect, 0 detect
+} 
