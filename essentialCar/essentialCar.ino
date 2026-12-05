@@ -4,6 +4,11 @@
 #define trig 4
 #define echo 5
 
+//색감지센서
+#define S2 7
+#define S3 6
+#define COLOR_OUT 8
+
 Servo servoLeft;         
 Servo servoRight;
 
@@ -11,6 +16,11 @@ int speed = 200; // 자동차 기본 속도
 int headlight = A4;
 int lightPin=0;
 int light;
+
+//색상 인식
+enum Color { NONE, RED, GREEN, YELLOW };
+Color stableColor = NONE, lastColor = NONE;
+int sameCount = 0;
 
 void setup() {
   // put your setup code here, to run once:
@@ -47,6 +57,12 @@ void loop() {
   
   delay(100); //short delay for faster response to light.
 
+  //색상 감지 (초록/없음: 제한 없음, 노랑: 스쿨존, 빨강: 정지)
+  updateColor();
+  int colorLimit = 200; //속도 제한 없음
+  if (stableColor == RED)         colorLimit = 0;
+  else if (stableColor == YELLOW) colorLimit = 100;
+
   int targetSpeed = 200; //거리에 따른 속도
 
   //앞차와 거리에 따른 속도
@@ -59,6 +75,11 @@ void loop() {
   else{
     targetSpeed = 0;
   }
+
+  //거리 속도와 색상 속도 중 더 낮은 값 적용
+  targetSpeed = min(targetSpeed, colorLimit); 
+  //ex)어린이 보호구역일때 속도 100,앞차와 간격이 멀어서 속도 200이라면
+  // 어린이 보호구역 속도로 달림
 
   // 현재 speed를 targetSpeed에 맞춰 10씩 조절
   if (speed < targetSpeed) {
@@ -116,3 +137,40 @@ int irDetect(int irLedPin, int irReceiverPin, long frequency)
   delay(1); // Down time before recheck
   return ir; // Return 1 no detect, 0 detect
 } 
+
+// 색상센서 한 채널 읽기 (값이 작을수록 해당 색이 강함)
+unsigned long readChannel(bool s2, bool s3)
+{
+  digitalWrite(S2, s2);
+  digitalWrite(S3, s3);
+  delay(5);
+  unsigned long v = pulseIn(COLOR_OUT, LOW, 30000);
+  return v == 0 ? 30000 : v;
+}
+
+// 색 판별 (값은 시리얼 출력 보고 비율 조정)
+Color classify(unsigned long r, unsigned long g, unsigned long b)
+{
+  if (r > 20000 && g > 20000 && b > 20000) return NONE;
+  if (r < b * 0.7 && g < b * 0.7 && g < r * 1.6 && r < g * 1.6) return YELLOW;
+  if (r < g * 0.7 && r < b * 0.8) return RED;
+  if (g < r * 0.85 && g < b * 0.95) return GREEN;
+  return NONE;
+}
+
+// 색 읽고 2번 연속 같을 때만 확정 (노이즈 방지)
+void updateColor()
+{
+  unsigned long r = readChannel(LOW, LOW);    // 빨강 필터
+  unsigned long g = readChannel(HIGH, HIGH);  // 초록 필터
+  unsigned long b = readChannel(LOW, HIGH);   // 파랑 필터
+
+  Serial.print("R:"); Serial.print(r);
+  Serial.print(" G:"); Serial.print(g);
+  Serial.print(" B:"); Serial.println(b);
+
+  Color c = classify(r, g, b);
+  if (c == lastColor) sameCount++; else sameCount = 1;
+  lastColor = c;
+  if (sameCount >= 2) stableColor = c;
+}
