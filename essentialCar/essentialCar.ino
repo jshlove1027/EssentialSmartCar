@@ -98,10 +98,13 @@ void loop() {
   int irLeft = irDetect(9, 10, 38000); // Check for object
   int irRight = irDetect(2, 3, 38000); // Check for object
 
-  Serial.println("left:",irLeft);
-  Serial.println("Right:",irRight);
+  // println 쉼표 문법 수정
+  Serial.print("left:");
+  Serial.println(irLeft);
+  Serial.print("Right:");
+  Serial.println(irRight);
 
-  delay(100); } // 0.1 second delay
+  delay(100); // 0.1 second delay
 }
 
 //drive car
