@@ -9,6 +9,12 @@
 #define S3 6
 #define COLOR_OUT 8
 
+//검은 선 인식: 검은 선 위일 때 irDetect가 돌려주는 값
+#define LINE_VALUE 0
+
+#define STOP_CM 25   // 이 거리 이하면 정지
+#define SLOW_CM 45   // 이 거리 이하면 감속
+
 Servo servoLeft;         
 Servo servoRight;
 
@@ -16,11 +22,21 @@ int speed = 200; // 자동차 기본 속도
 int headlight = A4;
 int lightPin=0;
 int light;
+unsigned long lastDistMs = 0;
+int leftLight=A1;
+int rightLight=A0;
 
 //색상 인식
 enum Color { NONE, RED, GREEN, YELLOW };
 Color stableColor = NONE, lastColor = NONE;
 int sameCount = 0;
+
+//시간 간격 처리용
+unsigned long lastColorMs = 0;
+unsigned long lastPrintMs = 0;
+
+long lastCm = 100;   // 마지막으로 정상 측정된 거리
+int miss = 0;        // 연속 무응답 횟수
 
 void setup() {
   // put your setup code here, to run once:
@@ -43,7 +59,8 @@ void setup() {
 
 void loop() {
   // put your main code here, to run repeatedly:
-  long duration, inches, cm;
+  long cm;
+  long duration=0;
 
   light=analogRead(lightPin); //조도
 
@@ -52,29 +69,42 @@ void loop() {
   digitalWrite(trig, HIGH);
   delayMicroseconds(10); 
   digitalWrite(trig, LOW);
-  duration = pulseIn(echo, HIGH, 30000);  //돌아오는 시간 측정, 타임아웃 시간
-  cm = microsecondsToCentimeters(duration);
-  
-  delay(100); //short delay for faster response to light.
 
+  // 초음파: 60ms마다만 측정
+  if (millis() - lastDistMs >= 60) {
+    lastDistMs = millis();
+    digitalWrite(trig, LOW);
+    delayMicroseconds(2);
+    digitalWrite(trig, HIGH);
+    delayMicroseconds(10);
+    digitalWrite(trig, LOW);
+    duration = pulseIn(echo, HIGH, 12000);  // 약 2m까지만 기다림
+    cm = microsecondsToCentimeters(duration);
+
+    if (duration > 0) {
+      lastCm = microsecondsToCentimeters(duration);
+      miss = 0;
+    } else if (++miss >= 5) {
+      lastCm = 100;   // 5번 연속 무응답이면 앞이 빈 것으로
+    }
+  }
+  cm = lastCm;
+  
+  //색상 감지는 0.3초마다만 (읽는 데 시간이 걸려서 차선 반응이 느려지는 것 방지)
   //색상 감지 (초록/없음: 제한 없음, 노랑: 스쿨존, 빨강: 정지)
-  updateColor();
+  if (millis() - lastColorMs >= 300) {
+    lastColorMs = millis();
+    updateColor();
+  }
   int colorLimit = 200; //속도 제한 없음
   if (stableColor == RED)         colorLimit = 0;
   else if (stableColor == YELLOW) colorLimit = 100;
 
   int targetSpeed = 200; //거리에 따른 속도
-
   //앞차와 거리에 따른 속도
-  if(cm>=35 || duration == 0){
-    targetSpeed = 200;
-  }
-  else if(cm>15&&cm<35){ 
-    targetSpeed = 100;
-  }
-  else{
-    targetSpeed = 0;
-  }
+  if (cm >= SLOW_CM)      targetSpeed = 200;
+  else if (cm > STOP_CM)  targetSpeed = 100;
+  else                    targetSpeed = 0;
 
   //거리 속도와 색상 속도 중 더 낮은 값 적용
   targetSpeed = min(targetSpeed, colorLimit); 
@@ -97,8 +127,18 @@ void loop() {
   }
 
   //적외선센서
-  int irLeft = irDetect(9, 10, 38000); // Check for object
-  int irRight = irDetect(2, 3, 38000); // Check for object
+  int irLeft = irDetect(9, 10, 40000); // Check for object
+  int irRight = irDetect(2, 3, 40000); // Check for object
+
+  bool lineL = (irLeft == LINE_VALUE);   // 왼쪽 센서가 검은 선 위
+  bool lineR = (irRight == LINE_VALUE);  // 오른쪽 센서가 검은 선 위
+
+  //검은 선 따라가기: 선이 감지된 쪽으로 꺾기 (한쪽 바퀴만 느리게)
+  //두 센서 사이에 검은 선이 오도록 달고, 둘 다 흰 바닥이면 직진
+  int leftSpeed = speed, rightSpeed = speed;
+  if (lineL && !lineR)      leftSpeed  = speed / 4;  // 선이 왼쪽 → 왼쪽으로 회전
+  else if (lineR && !lineL) rightSpeed = speed / 4;  // 선이 오른쪽 → 오른쪽으로 회전
+  maneuver(leftSpeed, rightSpeed, 0);
 
   // println 쉼표 문법 수정
   Serial.print("left:");
@@ -106,6 +146,8 @@ void loop() {
   Serial.print("Right:");
   Serial.println(irRight);
 
+  Serial.print("dur:"); Serial.print(duration);
+  Serial.print(" cm:"); Serial.println(cm);
   delay(100); // 0.1 second delay
 }
 
