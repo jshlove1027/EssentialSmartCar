@@ -73,7 +73,7 @@ void setup() {
   pinMode(S2, OUTPUT);
   pinMode(S3, OUTPUT);
   pinMode(COLOR_OUT, INPUT);
-  Serial.begin(9600); //test용
+  Serial.begin(115200); //test용 (시리얼 모니터도 115200으로 맞추기)
 }
 
 void loop() {
@@ -102,9 +102,9 @@ void loop() {
   }
   cm = lastCm;
 
-  //색상 감지는 0.15초마다만 (읽는 데 시간이 걸려서 반응이 느려지는 것 방지)
+  //색상 감지는 0.05초마다 (한 번 읽는 데 약 15ms 걸림)
   //색상 감지 (초록/없음: 제한 없음, 노랑: 스쿨존, 빨강: 정지)
-  if (millis() - lastColorMs >= 150) {
+  if (millis() - lastColorMs >= 50) {
     lastColorMs = millis();
     updateColor();
   }
