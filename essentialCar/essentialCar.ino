@@ -18,6 +18,13 @@
 #define SCHOOL_SPEED 80      // 스쿨존(노랑) 속도
 #define SCHOOL_HOLD_MS 1500  // 노랑을 본 뒤 감속을 유지하는 시간(ms)
 
+#define ACCEL_PER_SEC 100   // 초당 가속량 (작을수록 천천히 가속)
+#define DECEL_PER_SEC 150   // 초당 감속량 (작을수록 천천히 감속)
+#define EMERGENCY_CM 15     // 이 거리 이하면 즉시 정지 (안전장치)
+
+float speedF = 200;         // 내부 계산용 속도
+unsigned long lastSpeedMs = 0;
+
 Servo servoLeft;
 Servo servoRight;
 
@@ -114,11 +121,22 @@ void loop() {
   // 어린이 보호구역 속도로 달림
 
   // 줄일 때는 즉시, 늘릴 때만 10씩 천천히
-  if (targetSpeed < speed) {
-    speed = targetSpeed;
-  } else if (speed < targetSpeed) {
-    speed = min(speed + 10, targetSpeed);
+  // 속도를 목표 속도로 서서히 변경 (시간 기준)
+  unsigned long now = millis();
+  float dt = (now - lastSpeedMs) / 1000.0;
+  lastSpeedMs = now;
+  if (dt > 0.2) dt = 0.2;   // 지연이 길었을 때 한 번에 튀는 것 방지
+
+  if (cm <= EMERGENCY_CM) {
+    speedF = 0;                                 // 너무 가까우면 즉시 정지
+  } else if (speedF > targetSpeed) {
+    speedF -= DECEL_PER_SEC * dt;               // 서서히 감속
+    if (speedF < targetSpeed) speedF = targetSpeed;
+  } else if (speedF < targetSpeed) {
+    speedF += ACCEL_PER_SEC * dt;               // 서서히 가속
+    if (speedF > targetSpeed) speedF = targetSpeed;
   }
+  speed = (int)speedF;
 
   //조도가 낮을시 헤드라이트 on
   if(light < 750){
