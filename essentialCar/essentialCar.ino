@@ -12,23 +12,26 @@
 //검은 선 인식: 검은 선 위일 때 irDetect가 돌려주는 값
 #define LINE_VALUE 0
 
-#define STOP_CM 30  // 이 거리 이하면 정지
-#define SLOW_CM 60   // 이 거리 이하면 감속
+//앞차 거리 (STOP_CM 이하 정지, SLOW_CM 이상 최고속도, 그 사이는 거리에 비례해 서서히)
+#define STOP_CM 30
+#define SLOW_CM 80
 
-#define SCHOOL_SPEED 80      // 스쿨존(노랑) 속도
+//스쿨존(노랑)
+#define SCHOOL_SPEED 80      // 스쿨존 속도
 #define SCHOOL_HOLD_MS 1500  // 노랑을 본 뒤 감속을 유지하는 시간(ms)
 
-#define ACCEL_PER_SEC 100   // 초당 가속량 (작을수록 천천히 가속)
-#define DECEL_PER_SEC 150   // 초당 감속량 (작을수록 천천히 감속)
-#define EMERGENCY_CM 15     // 이 거리 이하면 즉시 정지 (안전장치)
+//가속/감속 (초당 변화량, 작을수록 천천히)
+#define ACCEL_PER_SEC 80
+#define DECEL_PER_SEC 100
 
-float speedF = 200;         // 내부 계산용 속도
-unsigned long lastSpeedMs = 0;
+//차선 보정: 꺾는 쪽 바퀴 속도 = 현재 속도의 몇 % (음수 = 뒤로 돌아 급회전)
+#define TURN_INNER_PCT -50
 
 Servo servoLeft;
 Servo servoRight;
 
-int speed = 200; // 자동차 기본 속도
+int speed = 200; // 현재 속도 (서보에 실제로 나가는 값)
+float speedF = 200;  // 내부 계산용 속도
 int headlight = A4;
 int lightPin=0;
 int light;
@@ -44,6 +47,7 @@ int sameCount = 0;
 //시간 간격 처리용
 unsigned long lastColorMs = 0;
 unsigned long lastPrintMs = 0;
+unsigned long lastSpeedMs = 0;
 unsigned long schoolUntilMs = 0;   // 이 시각까지 스쿨존 속도 유지
 
 long lastCm = 100;   // 마지막으로 정상 측정된 거리
@@ -98,7 +102,7 @@ void loop() {
   }
   cm = lastCm;
 
-  //색상 감지는 0.15초마다만 (읽는 데 시간이 걸려서 차선 반응이 느려지는 것 방지)
+  //색상 감지는 0.15초마다만 (읽는 데 시간이 걸려서 반응이 느려지는 것 방지)
   //색상 감지 (초록/없음: 제한 없음, 노랑: 스쿨존, 빨강: 정지)
   if (millis() - lastColorMs >= 150) {
     lastColorMs = millis();
@@ -106,30 +110,27 @@ void loop() {
   }
   int colorLimit = 200; //속도 제한 없음
   if (stableColor == RED)         colorLimit = 0;
-  else if (stableColor == YELLOW) schoolUntilMs = millis() + SCHOOL_HOLD_MS;  // 노랑을 본 뒤 일정 시간 유지
+  else if (lastColor == YELLOW)   schoolUntilMs = millis() + SCHOOL_HOLD_MS;  // 노랑을 한 번이라도 읽으면 일정 시간 유지
   if (millis() < schoolUntilMs && colorLimit > SCHOOL_SPEED) colorLimit = SCHOOL_SPEED;
 
-  int targetSpeed = 200; //거리에 따른 속도
-  //앞차와 거리에 따른 속도
+  //앞차와 거리에 따른 속도 (거리에 비례해 서서히)
+  int targetSpeed;
   if (cm >= SLOW_CM)      targetSpeed = 200;
-  else if (cm > STOP_CM)  targetSpeed = 100;
-  else                    targetSpeed = 0;
+  else if (cm <= STOP_CM) targetSpeed = 0;
+  else                    targetSpeed = map(cm, STOP_CM, SLOW_CM, 0, 200);
 
   //거리 속도와 색상 속도 중 더 낮은 값 적용
   targetSpeed = min(targetSpeed, colorLimit);
-  //ex)어린이 보호구역일때 속도 100,앞차와 간격이 멀어서 속도 200이라면
+  //ex)어린이 보호구역일때 속도 80,앞차와 간격이 멀어서 속도 200이라면
   // 어린이 보호구역 속도로 달림
 
-  // 줄일 때는 즉시, 늘릴 때만 10씩 천천히
   // 속도를 목표 속도로 서서히 변경 (시간 기준)
   unsigned long now = millis();
   float dt = (now - lastSpeedMs) / 1000.0;
   lastSpeedMs = now;
   if (dt > 0.2) dt = 0.2;   // 지연이 길었을 때 한 번에 튀는 것 방지
 
-  if (cm <= EMERGENCY_CM) {
-    speedF = 0;                                 // 너무 가까우면 즉시 정지
-  } else if (speedF > targetSpeed) {
+  if (speedF > targetSpeed) {
     speedF -= DECEL_PER_SEC * dt;               // 서서히 감속
     if (speedF < targetSpeed) speedF = targetSpeed;
   } else if (speedF < targetSpeed) {
@@ -154,19 +155,12 @@ void loop() {
   bool lineL = (irLeft == LINE_VALUE);   // 왼쪽 센서가 검은 선 위
   bool lineR = (irRight == LINE_VALUE);  // 오른쪽 센서가 검은 선 위
 
-  //흰 바닥 위를 직진하다가 검은 선을 만나면, 선에서 멀어지는 쪽으로 꺾기 (한쪽 바퀴만 느리게)
-  //둘 다 흰 바닥이면 직진
-    int leftSpeed = speed, rightSpeed = speed;
-  if (speed > 0) {   // 정지 중(빨강, 앞차)에는 꺾지 않음
-    int outer = max(speed, 120);
-    if (lineL && !lineR) {          // 왼쪽에서 선 발견 → 오른쪽으로 회전
-      leftSpeed  = outer;
-      rightSpeed = -60;
-    } else if (lineR && !lineL) {   // 오른쪽에서 선 발견 → 왼쪽으로 회전
-      leftSpeed  = -60;
-      rightSpeed = outer;
-    }
-  }
+  //흰 바닥 위를 직진하다가 검은 선을 만나면, 선에서 멀어지는 쪽으로 꺾기
+  //꺾는 쪽 바퀴는 현재 속도에 비례해서 줄이므로, 감속 중에는 회전도 같이 느려짐
+  int leftSpeed = speed, rightSpeed = speed;
+  int inner = speed * TURN_INNER_PCT / 100;
+  if (lineL && !lineR)      rightSpeed = inner;  // 왼쪽에서 선 발견 → 오른쪽으로 회전
+  else if (lineR && !lineL) leftSpeed  = inner;  // 오른쪽에서 선 발견 → 왼쪽으로 회전
   maneuver(leftSpeed, rightSpeed, 0);
 
   // 시리얼 출력 (0.2초마다 한 줄)
@@ -252,3 +246,4 @@ void updateColor()
   lastColor = c;
   if (sameCount >= 2) stableColor = c;
 }
+
