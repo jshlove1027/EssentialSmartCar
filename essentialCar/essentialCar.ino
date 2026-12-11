@@ -17,8 +17,9 @@
 #define SLOW_CM 80
 
 //스쿨존(노랑)
-#define SCHOOL_SPEED 80      // 스쿨존 속도
+#define SCHOOL_SPEED 60      // 스쿨존 속도
 #define SCHOOL_HOLD_MS 1500  // 노랑을 본 뒤 감속을 유지하는 시간(ms)
+#define COLOR_DECEL_PER_SEC 260  // 색감지(노랑/빨강) 전용 빠른 감속량
 
 //가속/감속 (초당 변화량, 작을수록 천천히)
 #define ACCEL_PER_SEC 80
@@ -113,28 +114,31 @@ void loop() {
   else if (lastColor == YELLOW)   schoolUntilMs = millis() + SCHOOL_HOLD_MS;  // 노랑을 한 번이라도 읽으면 일정 시간 유지
   if (millis() < schoolUntilMs && colorLimit > SCHOOL_SPEED) colorLimit = SCHOOL_SPEED;
 
-  //앞차와 거리에 따른 속도 (거리에 비례해 서서히)
-  int targetSpeed;
-  if (cm >= SLOW_CM)      targetSpeed = 200;
-  else if (cm <= STOP_CM) targetSpeed = 0;
-  else                    targetSpeed = map(cm, STOP_CM, SLOW_CM, 0, 200);
+ // 앞차와 거리에 따른 속도 (기존처럼 서서히)
+  int distTargetSpeed;
+  if (cm >= SLOW_CM)      distTargetSpeed = 200;
+  else if (cm <= STOP_CM) distTargetSpeed = 0;
+  else                    distTargetSpeed = map(cm, STOP_CM, SLOW_CM, 0, 200);
 
-  //거리 속도와 색상 속도 중 더 낮은 값 적용
-  targetSpeed = min(targetSpeed, colorLimit);
-  //ex)어린이 보호구역일때 속도 80,앞차와 간격이 멀어서 속도 200이라면
-  // 어린이 보호구역 속도로 달림
+  // 거리 속도와 색상 속도 중 더 낮은 값 적용
+  int targetSpeed = min(distTargetSpeed, colorLimit);
 
-  // 속도를 목표 속도로 서서히 변경 (시간 기준)
+  // 색감지 제한(colorLimit)이 더 낮아서 줄여야 할 때는 빠르게, 아니면 기존 DECEL_PER_SEC로 서서히
+  float decelRate = (colorLimit < distTargetSpeed && targetSpeed <= colorLimit)
+                    ? COLOR_DECEL_PER_SEC
+                    : DECEL_PER_SEC;
+
+  // 속도를 목표 속도로 변경 (시간 기준)
   unsigned long now = millis();
   float dt = (now - lastSpeedMs) / 1000.0;
   lastSpeedMs = now;
   if (dt > 0.2) dt = 0.2;   // 지연이 길었을 때 한 번에 튀는 것 방지
 
   if (speedF > targetSpeed) {
-    speedF -= DECEL_PER_SEC * dt;               // 서서히 감속
+    speedF -= decelRate * dt;
     if (speedF < targetSpeed) speedF = targetSpeed;
   } else if (speedF < targetSpeed) {
-    speedF += ACCEL_PER_SEC * dt;               // 서서히 가속
+    speedF += ACCEL_PER_SEC * dt;
     if (speedF > targetSpeed) speedF = targetSpeed;
   }
   speed = (int)speedF;
